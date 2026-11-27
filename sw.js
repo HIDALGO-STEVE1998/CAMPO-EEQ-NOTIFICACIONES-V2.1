@@ -1,4 +1,4 @@
-const CACHE = 'campo-eeq-v2';
+const CACHE = 'campo-eeq-v3';
 const CORE = ['./', 'index.html', 'style.css', 'app.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'lib/jszip.min.js', 'lib/leaflet.js', 'lib/leaflet.css', 'lib/docx.js'];
 const OPCIONAL = ['calles.json'];   // las calles: si fallan, la app igual instala y lo reintenta después
 
