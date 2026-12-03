@@ -119,7 +119,7 @@
         <input id="fQ" type="search" placeholder="Buscar orden, medidor, cuenta, cliente o dirección" autocomplete="off" value="${esc(keep)}">
         <div class="fRow"><button class="btn small ${vista === 'lista' ? 'primary' : ''}" id="fVL">☰ Lista</button><button class="btn small ${vista === 'mapa' ? 'primary' : ''}" id="fVM">🗺 Mapa</button></div>
         <div id="fRes" class="muted small"></div>
-        <div id="fMapBox" ${vista === 'mapa' ? '' : 'hidden'}><div id="fMap" style="height:62vh;border-radius:10px"></div><p class="muted small">🟥 en alerta · 🟩 conforme · 🟧 con observación · 🔵 sin revisar. Toca un punto y luego "Abrir".</p></div>
+        <div id="fMapBox" ${vista === 'mapa' ? '' : 'hidden'}><div id="fMap" style="height:62vh;border-radius:10px"></div><p class="muted small">Relleno: 🟩 conforme · 🟧 con observación · 🟥 en alerta sin revisar · 🔵 sin revisar. Un borde rojo grueso indica que sigue pasando el límite de distancia aunque ya esté revisada. Toca un punto y luego "Abrir".</p></div>
         <div id="fList" ${vista === 'lista' ? '' : 'hidden'}></div>
         <div class="card"><label class="lbl">Reporte Excel</label>
           <button class="btn primary" id="fXlsTec">Excel del técnico elegido</button>
@@ -146,8 +146,8 @@
     const pts = [];
     filtrados().forEach((o) => {
       const la = o.latO ?? o.latC, lo = o.lonO ?? o.lonC; if (la == null || lo == null) return;
-      const col = alerta(o) ? '#d62828' : o.rev === 'ok' ? '#2f9e44' : o.rev === 'obs' ? '#f08c00' : '#1c7ed6';
-      const m = L.circleMarker([la, lo], { radius: 8, color: '#fff', weight: 2, fillColor: col, fillOpacity: 0.95 }).addTo(fmap);
+      const col = o.rev === 'ok' ? '#2f9e44' : o.rev === 'obs' ? '#f08c00' : alerta(o) ? '#d62828' : '#1c7ed6';
+      const m = L.circleMarker([la, lo], { radius: 8, color: alerta(o) ? '#d62828' : '#fff', weight: alerta(o) ? 4 : 2, fillColor: col, fillOpacity: 0.95 }).addTo(fmap);
       m.bindPopup(`<b>${esc(o.orden)}</b> · ${esc(CLASE_TXT[o.clase] || o.clase)}<br>${esc(o.tecnico)}<br>Cierre a ${mtxt(o.dCierre)}<br><button class="btn small" data-k="${esc(o.k)}">Abrir</button>`);
       if (alerta(o) && o.latC != null && o.latO != null) L.polyline([[o.latO, o.lonO], [o.latC, o.lonC]], { color: '#d62828', weight: 2, dashArray: '4 4' }).addTo(fmap);
       pts.push([la, lo]);
@@ -162,7 +162,7 @@
     $f('#fRes').textContent = `${it.length} de ${ORDS.length} órdenes` + (it.length > 150 ? ' (se muestran las primeras 150; usa los filtros)' : '');
     L.innerHTML = it.slice(0, 150).map((o) => {
       const al = alerta(o), sf = sinFotos(o);
-      return `<div class="fItem ${al ? 'fAl' : sf ? 'fSf' : ''}" data-k="${esc(o.k)}"><div><b>${esc(o.orden)}</b> · ${esc(CLASE_TXT[o.clase] || o.clase)} <span class="fb ${o.rev === 'ok' ? 'ok' : o.rev === 'obs' ? 'ob' : ''}">${o.rev === 'ok' ? '✓ Conforme' : o.rev === 'obs' ? '✎ Con observación' : ''}</span></div>
+      return `<div class="fItem ${o.rev ? (al ? 'fRv fAlb' : 'fRv') : al ? 'fAl' : sf ? 'fSf' : ''}" data-k="${esc(o.k)}"><div><b>${esc(o.orden)}</b> · ${esc(CLASE_TXT[o.clase] || o.clase)} <span class="fb ${o.rev === 'ok' ? 'ok' : o.rev === 'obs' ? 'ob' : ''}">${o.rev === 'ok' ? '✓ Conforme' : o.rev === 'obs' ? '✎ Con observación' : ''}</span></div>
         <div class="small">Cuenta ${esc(o.cuenta)} · Medidor ${esc(o.medidor)}</div>
         <div class="small">${esc(o.tecnico)} · ${esc(fecha(o.ejecutada))}</div>
         <div class="small muted">${esc(o.direccion)}</div>

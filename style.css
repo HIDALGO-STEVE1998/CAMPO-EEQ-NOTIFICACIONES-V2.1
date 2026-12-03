@@ -91,3 +91,5 @@ textarea.mat{padding:11px;border:1px solid #b8c4cf;border-radius:10px;font:16px 
 .fb{font-size:.8rem;font-weight:700}.fb.ok{color:#1b7f3b}.fb.ob{color:#8a5a00}
 #fiscDet{padding:0 0 40px}.fHead{display:flex;gap:10px;align-items:center;margin:6px 0}
 .fFoto{background:#fff;border:1px solid #d5dde5;border-radius:10px;padding:4px;text-align:center}.fFoto.fAl{border:2px solid #d62828}.fFoto img{width:100%;border-radius:8px;display:block}
+
+.fItem.fRv{background:#e8f7ec;border-left-color:#2f9e44}.fItem.fRv.fAlb{border-left-color:#d62828}
