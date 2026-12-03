@@ -102,6 +102,7 @@
     p.innerHTML = txt; return p;
   }
   async function cargarArchivo(file) {
+    if (/\.zip$/i.test(file.name)) { await aviso('Archivo equivocado', 'Elegiste un ZIP. Aquí va el catastro: catastro_quito_compacto.csv.gz (o el ZCLI011 .csv original). Los ZIP de SIS se cargan en la pestaña Fiscalizar SIS.'); return; }
     const need = await cuentasNecesarias();
     if (!need.size) { await aviso('Primero carga órdenes', 'No hay cuentas cargadas todavía. Carga el CSV de un módulo (o el ZIP de SIS en Fiscalizar) y luego vuelve a pulsar "Cargar direcciones".'); return; }
     const cancel = { v: false }; const t0 = Date.now();
@@ -128,7 +129,7 @@
     const top = $d('#top'); if (!top || $d('#btnDir')) return;
     const b = document.createElement('button'); b.id = 'btnDir'; b.className = 'chip'; b.type = 'button'; b.textContent = '📍 Cargar direcciones'; b.style.cssText = 'border:0;cursor:pointer;font:inherit;margin-left:auto;margin-right:8px';
     top.insertBefore(b, top.querySelector('.chips'));
-    const inp = document.createElement('input'); inp.type = 'file'; inp.id = 'dirIn'; inp.accept = '.csv,.gz,text/csv,application/gzip'; inp.hidden = true; document.body.appendChild(inp);
+    const inp = document.createElement('input'); inp.type = 'file'; inp.id = 'dirIn'; inp.hidden = true; document.body.appendChild(inp);
     b.onclick = () => inp.click();
     inp.onchange = async () => { const f = inp.files[0]; inp.value = ''; if (f) await cargarArchivo(f); };
   }
