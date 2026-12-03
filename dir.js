@@ -40,7 +40,9 @@
 
   /* ---- lectura por partes ---- */
   async function leer(file, need, prog, cancel) {
-    const rd = file.stream().getReader(); const dec = new TextDecoder('utf-8');
+    const gz = /\.gz$/i.test(file.name); let leidos = 0; let st = file.stream();
+    if (gz) st = st.pipeThrough(new TransformStream({ transform(ch, ctl) { leidos += ch.length; ctl.enqueue(ch); } })).pipeThrough(new DecompressionStream('gzip'));
+    const rd = st.getReader(); const dec = new TextDecoder('utf-8');
     const found = new Map(); let hecho = 0, filas = 0;
     let q = false, pq = false, ini = true, col = 0, buf = '', first = true, delim = ';';
     let want = null, I = null, row = [];                 // want: array col->bool
@@ -87,7 +89,7 @@
         else if (c === 10) filaFin();
         else if (c !== 13) { ini = false; if (first || want[col]) buf += s[i]; }
       }
-      hecho += value.length; prog(hecho, file.size, found.size, filas);
+      hecho = gz ? leidos : hecho + value.length; prog(hecho, file.size, found.size, filas);
     }
     if (buf !== '' || row.length) filaFin();
     return { found, filas };
@@ -126,7 +128,7 @@
     const top = $d('#top'); if (!top || $d('#btnDir')) return;
     const b = document.createElement('button'); b.id = 'btnDir'; b.className = 'chip'; b.type = 'button'; b.textContent = '📍 Cargar direcciones'; b.style.cssText = 'border:0;cursor:pointer;font:inherit;margin-left:auto;margin-right:8px';
     top.insertBefore(b, top.querySelector('.chips'));
-    const inp = document.createElement('input'); inp.type = 'file'; inp.id = 'dirIn'; inp.accept = '.csv,text/csv'; inp.hidden = true; document.body.appendChild(inp);
+    const inp = document.createElement('input'); inp.type = 'file'; inp.id = 'dirIn'; inp.accept = '.csv,.gz,text/csv,application/gzip'; inp.hidden = true; document.body.appendChild(inp);
     b.onclick = () => inp.click();
     inp.onchange = async () => { const f = inp.files[0]; inp.value = ''; if (f) await cargarArchivo(f); };
   }
