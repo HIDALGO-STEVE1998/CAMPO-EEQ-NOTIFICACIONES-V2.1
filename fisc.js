@@ -4,8 +4,8 @@
    sin tocar las órdenes ni las fotos del técnico de la app. */
 (function () {
   const MODF = 'corte';                              // módulo donde aparece
-  const CLASE_TXT = { DC01: 'Corte', RC01: 'Reconexión', CADE: 'Notificación', DCDE: 'Retiro' };
-  let fdb = null, ORDS = [], UMB = 10, selTec = '', selTipo = '', selEst = 'todas', cur = null, urls = [];
+  const CLASE_TXT = { DC01: 'Corte', RC01: 'Reconexión', CADE: 'Notificación', DCDE: 'Retiro', '': 'Orden SIS' };
+  let fdb = null, vista = 'lista', fmap = null, ORDS = [], UMB = 10, selTec = '', selTipo = '', selEst = 'todas', cur = null, urls = [];
   const $f = (s) => document.querySelector(s);
   const fq = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
@@ -39,21 +39,30 @@
   /* ---------- carga del ZIP ---------- */
   async function cargarZip(files) {
     busy(true, 'Leyendo ZIP de SIS…');
-    let nuevas = 0, actual = 0, fotosN = 0, sinIdx = [];
+    let nuevas = 0, actual = 0, fotosN = 0, sinIdx = [], viejo = 0;
     try {
       for (const file of files) {
         const z = await JSZip.loadAsync(file);
         const idx = z.file('_indice_fotos.csv');
         if (!idx) { sinIdx.push(file.name); continue; }
-        const rows = parseCSV(await idx.async('string')); const H = rows[0].map((h) => h.trim()); const ix = (n) => H.indexOf(n);
+        let rows = parseCSV(await idx.async('string')); const H = rows[0].map((h) => h.trim()); const ix = (n) => H.indexOf(n);
+        if (ix('fotos') < 0 && ix('foto') >= 0) {            // ZIP de la primera versión: una fila por foto -> una fila por orden
+          const por = new Map();
+          for (const r of rows.slice(1)) { if (!r[ix('orden')]) continue; const k0 = r[ix('orden')]; if (!por.has(k0)) por.set(k0, []); por.get(k0).push(r); }
+          const H2 = ['orden', 'clase', 'cuenta', 'medidor', 'cliente', 'direccion', 'mru', 'tecnico', 'estado', 'accion', 'lectura', 'observacion', 'ejecutada_utc', 'lat_orden', 'lon_orden', 'lat_cierre', 'lon_cierre', 'n_fotos', 'fotos', 'fotos_lat_lon_utc'];
+          rows = [H2]; viejo++;
+          for (const [k0, rs] of por) { const a = rs[0], v = (n, r = a) => r[ix(n)] ?? ''; rows.push([k0, '', v('cuenta'), v('medidor'), '', '', '', v('tecnico'), v('estado'), '', '', '', v('ejecutada_utc'), '', '', v('lat_cierre'), v('lon_cierre'), rs.length, rs.map((r) => v('foto', r)).join('|'), rs.map((r) => [v('lat_foto', r), v('lon_foto', r), v('capturada_utc', r)].join('~')).join('|')]); }
+        }
+        const H3 = rows[0].map((h) => h.trim()); const ix2 = (n) => H3.indexOf(n);
         for (const r of rows.slice(1)) {
-          if (!r.length || !r[ix('orden')]) continue;
-          const g = (n) => (r[ix(n)] ?? '').trim();
+          if (!r.length || !r[ix2('orden')]) continue;
+          const g = (n) => (r[ix2(n)] ?? '').trim();
           const k = g('clase') + '|' + g('orden');
           const nombres = g('fotos') ? g('fotos').split('|') : []; const metas = g('fotos_lat_lon_utc') ? g('fotos_lat_lon_utc').split('|') : [];
           const fotos = nombres.map((n, i) => { const m = (metas[i] || '').split('~'); return { n, lat: num(m[0]), lon: num(m[1]), utc: m[2] || '' }; });
           const prev = await fGet('ord', k);
-          const o = { k, orden: g('orden'), clase: g('clase'), cuenta: g('cuenta'), medidor: g('medidor'), cliente: g('cliente'), direccion: g('direccion'), mru: g('mru'), tecnico: g('tecnico'), estado: g('estado'), accion: g('accion'), lectura: g('lectura'), obs: g('observacion'), ejecutada: g('ejecutada_utc'), latO: num(g('lat_orden')), lonO: num(g('lon_orden')), latC: num(g('lat_cierre')), lonC: num(g('lon_cierre')), fotos, rev: prev ? prev.rev : '', obsF: prev ? prev.obsF : '', revTs: prev ? prev.revTs : 0 };
+          const dr = window.DIRGET ? window.DIRGET(g('cuenta')) : null;
+          const o = { k, orden: g('orden'), clase: g('clase'), cuenta: g('cuenta'), medidor: g('medidor'), cliente: g('cliente'), direccion: (dr && dr.t) || g('direccion'), dirReal: dr && dr.t ? 1 : 0, mru: g('mru'), tecnico: g('tecnico'), estado: g('estado'), accion: g('accion'), lectura: g('lectura'), obs: g('observacion'), ejecutada: g('ejecutada_utc'), latO: num(g('lat_orden')), lonO: num(g('lon_orden')), latC: num(g('lat_cierre')), lonC: num(g('lon_cierre')), fotos, rev: prev ? prev.rev : '', obsF: prev ? prev.obsF : '', revTs: prev ? prev.revTs : 0 };
           await fPut('ord', o); if (prev) actual++; else nuevas++;
           for (const f of fotos) {
             const zf = z.file(f.n); if (!zf) continue;
@@ -66,6 +75,7 @@
     busy(false);
     await cargar(); render();
     const l = [`${nuevas} órdenes nuevas${actual ? ' y ' + actual + ' actualizadas (tu revisión se conserva)' : ''}.`, `${fotosN} fotos guardadas en el teléfono.`];
+    if (viejo) l.push('⚠ Este ZIP es de la primera versión del código de SIS: no trae dirección, cliente ni coordenadas de la orden, por eso no hay distancias. Genera uno nuevo con SIS_fotos_consola_v2.js.');
     if (sinIdx.length) l.push('Sin índice (no es un ZIP de SIS): ' + sinIdx.join(', '));
     await aviso('ZIP cargado', l);
   }
@@ -107,8 +117,10 @@
         <label class="small">Tipo<select id="fTipo">${optList(tipos.map((t) => [t, CLASE_TXT[t] || t]), selTipo, 'Cortes y reconexiones')}</select></label></div>
         <div class="fRow"><label class="small">Mostrar<select id="fEst">${[['todas', 'Todas'], ['alerta', '🟥 En alerta'], ['sinrev', 'Sin revisar'], ['rev', 'Revisadas'], ['sinfoto', 'Sin fotos']].map(([v, t]) => `<option value="${v}"${v === selEst ? ' selected' : ''}>${t}</option>`).join('')}</select></label></div>
         <input id="fQ" type="search" placeholder="Buscar orden, medidor, cuenta, cliente o dirección" autocomplete="off" value="${esc(keep)}">
+        <div class="fRow"><button class="btn small ${vista === 'lista' ? 'primary' : ''}" id="fVL">☰ Lista</button><button class="btn small ${vista === 'mapa' ? 'primary' : ''}" id="fVM">🗺 Mapa</button></div>
         <div id="fRes" class="muted small"></div>
-        <div id="fList"></div>
+        <div id="fMapBox" ${vista === 'mapa' ? '' : 'hidden'}><div id="fMap" style="height:62vh;border-radius:10px"></div><p class="muted small">🟥 en alerta · 🟩 conforme · 🟧 con observación · 🔵 sin revisar. Toca un punto y luego "Abrir".</p></div>
+        <div id="fList" ${vista === 'lista' ? '' : 'hidden'}></div>
         <div class="card"><label class="lbl">Reporte Excel</label>
           <button class="btn primary" id="fXlsTec">Excel del técnico elegido</button>
           <button class="btn" id="fXlsTodo">Excel de todos los técnicos</button>
@@ -122,8 +134,28 @@
     $f('#fTipo').onchange = (e) => { selTipo = e.target.value; render(); };
     $f('#fEst').onchange = (e) => { selEst = e.target.value; render(); };
     $f('#fQ').oninput = pintaLista;
+    $f('#fVL').onclick = () => { vista = 'lista'; render(); }; $f('#fVM').onclick = () => { vista = 'mapa'; render(); };
     $f('#fXlsTec').onclick = () => xls(true); $f('#fXlsTodo').onclick = () => xls(false); $f('#fBorrar').onclick = borrar;
-    pintaLista();
+    pintaLista(); if (vista === 'mapa') pintaMapa();
+  }
+  function pintaMapa() {
+    if (fmap) { fmap.remove(); fmap = null; }
+    if (typeof L === 'undefined') { $f('#fMap').innerHTML = '<p class="muted">El mapa no está disponible.</p>'; return; }
+    fmap = L.map('fMap', { zoomControl: true, preferCanvas: true }).setView([-0.18, -78.48], 11);
+    try { L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(fmap); } catch (_) { /* sin internet: solo puntos */ }
+    const pts = [];
+    filtrados().forEach((o) => {
+      const la = o.latO ?? o.latC, lo = o.lonO ?? o.lonC; if (la == null || lo == null) return;
+      const col = alerta(o) ? '#d62828' : o.rev === 'ok' ? '#2f9e44' : o.rev === 'obs' ? '#f08c00' : '#1c7ed6';
+      const m = L.circleMarker([la, lo], { radius: 8, color: '#fff', weight: 2, fillColor: col, fillOpacity: 0.95 }).addTo(fmap);
+      m.bindPopup(`<b>${esc(o.orden)}</b> · ${esc(CLASE_TXT[o.clase] || o.clase)}<br>${esc(o.tecnico)}<br>Cierre a ${mtxt(o.dCierre)}<br><button class="btn small" data-k="${esc(o.k)}">Abrir</button>`);
+      if (alerta(o) && o.latC != null && o.latO != null) L.polyline([[o.latO, o.lonO], [o.latC, o.lonC]], { color: '#d62828', weight: 2, dashArray: '4 4' }).addTo(fmap);
+      pts.push([la, lo]);
+    });
+    fmap.on('popupopen', (e) => { const b = e.popup.getElement().querySelector('button[data-k]'); if (b) b.onclick = () => abrir(b.dataset.k); });
+    if (pts.length) fmap.fitBounds(pts, { padding: [24, 24], maxZoom: 17 });
+    const sin = filtrados().length - pts.length; if (sin) $f('#fRes').textContent += ` · ${sin} sin coordenadas (no salen en el mapa)`;
+    setTimeout(() => fmap && fmap.invalidateSize(), 200);
   }
   function pintaLista() {
     const it = filtrados(); const L = $f('#fList'); if (!L) return;
@@ -176,7 +208,7 @@
     $f('#fBack').onclick = cerrar;
     $f('#fOk').onclick = () => guardarRev('ok'); $f('#fOb').onclick = () => guardarRev('obs');
   }
-  function cerrar() { $f('#fiscDet').hidden = true; $f('#viewHome').hidden = false; cur = null; render(); }
+  function cerrar() { if (fmap) { fmap.remove(); fmap = null; } $f('#fiscDet').hidden = true; $f('#viewHome').hidden = false; cur = null; render(); }
   async function guardarRev(t) {
     const obs = $f('#fObs').value.trim();
     if (t === 'obs' && !obs) { const m = $f('#fMsg'); m.textContent = 'Escribe la observación antes de guardar.'; m.hidden = false; return; }
@@ -212,6 +244,14 @@
     if (r !== 1) return;
     await fClear('ord'); await fClear('foto'); ORDS = []; selTec = ''; selTipo = ''; selEst = 'todas'; render();
   }
+
+  window.FISC_CUENTAS = async () => { if (!fdb) return []; if (!ORDS.length) await cargar(); return ORDS.map((o) => o.cuenta).filter(Boolean); };
+  window.FISC_APPLY = async () => {
+    if (!fdb) return 0; if (!ORDS.length) await cargar(); let n = 0;
+    for (const o of ORDS) { const x = window.DIRGET && window.DIRGET(o.cuenta); if (x && x.t && o.direccion !== x.t) { o.direccion = x.t; o.dirReal = 1; const { dCierre, dFotos, dMax, ...limpio } = o; await fPut('ord', limpio); n++; } }
+    if ($f('#tabFisc') && !$f('#tabFisc').hidden) render();
+    return n;
+  };
 
   /* ---------- integración con la app ---------- */
   function montar() {

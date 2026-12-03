@@ -1,5 +1,5 @@
-const CACHE = 'campo-eeq-v4';
-const CORE = ['./', 'index.html', 'style.css', 'app.js', 'fisc.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'lib/jszip.min.js', 'lib/leaflet.js', 'lib/leaflet.css', 'lib/docx.js'];
+const CACHE = 'campo-eeq-v6';
+const CORE = ['./', 'index.html', 'style.css', 'app.js', 'fisc.js', 'dir.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'lib/jszip.min.js', 'lib/leaflet.js', 'lib/leaflet.css', 'lib/docx.js'];
 const OPCIONAL = ['calles.json'];   // las calles: si fallan, la app igual instala y lo reintenta después
 
 async function bajar(cache, url, intentos) {
