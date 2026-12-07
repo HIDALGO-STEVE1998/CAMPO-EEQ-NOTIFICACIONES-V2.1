@@ -93,3 +93,7 @@ textarea.mat{padding:11px;border:1px solid #b8c4cf;border-radius:10px;font:16px 
 .fFoto{background:#fff;border:1px solid #d5dde5;border-radius:10px;padding:4px;text-align:center}.fFoto.fAl{border:2px solid #d62828}.fFoto img{width:100%;border-radius:8px;display:block}
 
 .fItem.fRv{background:#e8f7ec;border-left-color:#2f9e44}.fItem.fRv.fAlb{border-left-color:#d62828}
+select.mat{padding:9px;border:1px solid #b8c4cf;border-radius:10px;font:16px system-ui;background:#fff}
+#fFis .fFoto,.fFoto .btn{font-size:13px}
+
+.fItem.fNv{background:#f1ecff;border-left-color:#7048e8}
