@@ -261,6 +261,7 @@
     if (!o.fiscF) o.fiscF = [];
     const al = alerta(o);
     ov.innerHTML = `<div class="fHead"><button class="btn small" id="fBack">← Volver</button> <b>${esc(CLASE_TXT[o.clase] || o.clase)} · ${esc(o.orden)}</b></div>
+      ${(o.latO ?? o.latC) != null && (o.lonO ?? o.lonC) != null ? `<a class="btn primary" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${o.latO ?? o.latC},${o.lonO ?? o.lonC}">🧭 Ir en Google Maps</a>` : '<div class="muted small">Esta orden no trae coordenadas para Google Maps.</div>'}
       <div class="card">
         ${al ? `<div class="alertBox">🟥 <b>ALERTA DE DISTANCIA:</b> ${o.clase === 'LECT' ? 'la evidencia de la lectura está a ' + mtxt(o.dMax) + ' de la coordenada del catastro' : 'el punto más lejano está a ' + mtxt(o.dMax) + ' de la orden'} (límite ${UMB} m).</div>` : ''}
         ${o.clase === 'LECT' && malaFoto(o) ? `<div class="alertBox">📷 <b>FOTO ${(o.fotos || []).filter((f) => f.flag).map((f) => f.flag).join(' / ')}</b> detectada automáticamente. Mira la foto y confirma.</div>` : ''}
@@ -306,7 +307,16 @@
       }));
     };
     pintaFis();
-    $f('#fAddF').onclick = () => $f('#fFin').click();
+    $f('#fAddF').onclick = () => {
+      if (!window.CAMARA_APP) return $f('#fFin').click();      // cámara de la app (con botón Galería), igual que en Notificaciones
+      window.CAMARA_APP('Fiscalizador · ' + o.orden, async (foto) => {
+        if (o.fiscF.length >= MAXF) return;
+        let n = 1; while (o.fiscF.includes(`FISCALIZADOR_${n}.jpg`)) n++;
+        const name = `FISCALIZADOR_${n}.jpg`; const b = await reducir(foto);
+        await fPut('foto', { key: o.k + '|' + name, blob: b }); mp[name] = b; o.fiscF.push(name);
+        await fPut('ord', limpio(o)); pintaFis();
+      });
+    };
     $f('#fFin').onchange = async (e) => {
       const files = [...e.target.files].slice(0, MAXF - o.fiscF.length); e.target.value = '';
       for (const f of files) {
@@ -411,6 +421,19 @@
     ORDS = []; selTec = ''; selTipo = ''; selEst = 'todas'; render();
   }
 
+  // Fotos de SIS (y las que tomaste en Fiscalizar SIS) de una orden de la app, para sumarlas al reporte del módulo.
+  window.FISC_FOTOS = async (o) => {
+    if (!fdb) return [];
+    const L = typeof MOD !== 'undefined' && MOD === 'lect';
+    const all = (await fAll('ord')).filter((x) => (L ? x.clase === 'LECT' : x.clase !== 'LECT') && ((x.orden && String(x.orden) === String(o.orden)) || (L && o.medidor && String(x.medidor) === String(o.medidor))));
+    const out = [];
+    for (const x of all.sort((a, b) => (a.ejecutada || '').localeCompare(b.ejecutada || ''))) {
+      const fs = await fPre('foto', x.k + '|'); const mp = Object.fromEntries(fs.map((r) => [r.key.slice(x.k.length + 1), r.blob]));
+      (x.fotos || []).forEach((ft, i) => { if (mp[ft.n]) out.push({ name: `SIS_${safe(x.orden)}_${i + 1}.${extDe(ft.n)}`, blob: mp[ft.n], t: `SIS Ecuador · ${CLASE_TXT[x.clase] || x.clase} ${x.orden}${x.ejecutada ? ' · ' + fecha(x.ejecutada) : ''} · foto ${i + 1}` }); });
+      (x.fiscF || []).forEach((n, i) => { if (mp[n]) out.push({ name: `FISCALIZADOR_SIS_${safe(x.orden)}_${i + 1}.${extDe(n)}`, blob: mp[n], t: `Fiscalizador (Fiscalizar SIS) · foto ${i + 1}` }); });
+    }
+    return out;
+  };
   window.FISC_DBG = { map: () => fmap, abrir: (k) => abrir(k), ords: () => ORDS };
   window.FISC_CUENTAS = async () => { if (!fdb) return []; if (!ALL.length) await cargar(); return ALL.map((o) => o.cuenta).filter(Boolean); };
   window.FISC_APPLY = async () => {

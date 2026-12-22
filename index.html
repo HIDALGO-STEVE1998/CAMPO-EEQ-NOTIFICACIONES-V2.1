@@ -120,11 +120,14 @@
     <h3>Fotografías de fiscalización <span id="fotoCount" class="muted"></span></h3>
     <div id="grid" class="grid"></div>
 
-    <h3>Observación <span class="muted small">(opcional)</span></h3>
+    <h3 id="obsTit">Observación <span class="muted small">(opcional)</span></h3>
+    <div id="revNotif" hidden><label class="small">Novedad (lista)<select id="nNov" class="mat" style="width:100%"></select></label><label class="small">Comentario adicional (escribe lo que necesites)</label></div>
     <textarea id="obs" rows="2" class="mat" style="width:100%" placeholder="Anota algo si hace falta"></textarea>
 
     <div id="faltan" class="alertBox" hidden></div>
     <button id="btnSave" class="btn primary big">Guardar orden</button>
+    <button id="btnOkN" class="btn primary big" hidden>✓ Conforme</button>
+    <button id="btnObsN" class="btn big" hidden>✎ Guardar con observación</button>
     <button id="btnDiscard" class="btn danger small">Descartar esta orden</button>
   </section>
 </main>

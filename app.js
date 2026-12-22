@@ -18,6 +18,7 @@ const MODS = {
   notif: { name: 'Notificaciones', slots: SLOTS_LEC },
   corte: { name: 'Cortes y reconexiones', slots: SLOTS_CORTE },
 };
+const NOVEDADES_NOTIF = ['Fotografía de notificación no coincide con la fachada', 'No se ve la notificación dejada en el predio', 'Se logró tomar fotografía del medidor: el medidor no está dentro del predio'];
 const MAX_PX = 1280, JPG_Q = 0.8, ZIP_MAX = 60 * 1048576;
 // Candado de cortesía: la clave NO está escrita en el código, solo su huella (hash).
 const AUTH_HASH = '776edea2335468632fbdf3b3e6fafacc6f1d2cfeaac6b5a6ec89ca7f0f306207';
@@ -400,6 +401,10 @@ function renderOrder() {
   $('#ejecutorTxt').textContent = o.tecnico || '(el CSV no trae el nombre)';
   $('#coordTxt').innerHTML = o.lat != null ? `${o.lat.toFixed(6)}, ${o.lon.toFixed(6)} <small>(del CSV: punto de la orden)</small> · <a href="https://www.google.com/maps?q=${o.lat},${o.lon}" target="_blank" rel="noopener">Ver en Maps</a>` : 'La orden no trae coordenadas';
   $('#obs').value = w.obs || '';
+  const nt = MOD === 'notif';                                 // Notificaciones: novedad de la lista + Conforme / Guardar con observación
+  $('#revNotif').hidden = !nt; $('#btnOkN').hidden = !nt; $('#btnObsN').hidden = !nt; $('#btnSave').hidden = nt;
+  $('#obsTit').textContent = nt ? 'Observación' : 'Observación (opcional)';
+  if (nt) { $('#nNov').innerHTML = '<option value="">— Sin novedad de la lista —</option>' + NOVEDADES_NOTIF.map((n) => `<option>${esc(n)}</option>`).join(''); $('#nNov').value = w.novedad || ''; }
   $('#gridBox').hidden = !nGrid(o);
   $('#faltan').hidden = true;
 }
@@ -434,13 +439,13 @@ async function renderPhotos() {
   }).join('');
   $('#grid').querySelectorAll('.tile').forEach((t) => (t.onclick = () => takePhoto(t.dataset.s)));
 }
-let pendingSlot = null, camStream = null, camSlot = null;
+let pendingSlot = null, camStream = null, camSlot = null, camHook = null;
 function takePhoto(slot) {
   if (cur.w.fotos[slot] && !confirm('Ya hay una foto en ' + slotLabel(slot) + '. ¿Reemplazarla?')) return;
   openCamera(slot);
 }
 function nativeCam(slot) { pendingSlot = slot; $('#cam').value = ''; $('#cam').click(); }
-async function openCamera(slot) {
+async function openCamera(slot, etiqueta) {
   camSlot = slot;
   if (!navigator.mediaDevices?.getUserMedia) return nativeCam(slot);
   try {
@@ -451,7 +456,7 @@ async function openCamera(slot) {
   }
   camStream.getVideoTracks().forEach((t) => (t.onended = () => closeCam()));
   const v = $('#camVideo'); v.srcObject = camStream; v.play().catch(() => {});
-  $('#camLabel').textContent = slotLabel(slot) + ' · Orden ' + cur.o.orden; $('#camOv').hidden = false; updGps();
+  $('#camLabel').textContent = etiqueta || (slotLabel(slot) + ' · Orden ' + cur.o.orden); $('#camOv').hidden = false; updGps();
 }
 function closeCam() {
   if (camStream) camStream.getTracks().forEach((t) => t.stop());
@@ -469,7 +474,7 @@ $('#camShot').onclick = async () => {
     const k = Math.min(1, MAX_PX / Math.max(v.videoWidth, v.videoHeight));
     const c = document.createElement('canvas'); c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
     c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); const slot = camSlot;
-    closeCam(); await procesarFoto(slot, c);
+    closeCam(); await entregaFoto(slot, c, false);
   } finally { disparando = false; $('#camShot').disabled = false; }
 };
 async function procesarFoto(slot, file, galeria) {
@@ -489,24 +494,44 @@ async function procesarFoto(slot, file, galeria) {
   finally { busy(false); }
   if (sinGps) await aviso('Sin coordenadas', 'No se pudo obtener el GPS. La foto quedó marcada "SIN GPS". Actívalo y vuelve a tomarla antes de guardar la orden.');
 }
-$('#gal').addEventListener('change', async (e) => { const file = e.target.files[0]; const slot = pendingSlot; pendingSlot = null; if (file && slot) await procesarFoto(slot, file, true); });
-$('#cam').addEventListener('change', async (e) => { const file = e.target.files[0]; const slot = pendingSlot; pendingSlot = null; if (file && slot) await procesarFoto(slot, file); });
+// Cámara de la app para otras pantallas (p. ej. Fiscalizar SIS): cb(foto, deGaleria). Misma cámara con botón Galería que usan las órdenes.
+async function entregaFoto(slot, file, galeria) {
+  if (slot !== '__hook') return procesarFoto(slot, file, galeria);
+  const h = camHook; camHook = null; if (!h || !file) return;
+  busy(true);
+  try {
+    let f = file; if (typeof HTMLCanvasElement !== 'undefined' && file instanceof HTMLCanvasElement) f = await new Promise((r) => file.toBlob(r, 'image/jpeg', 0.85));
+    await h.cb(f, galeria);
+  } catch (err) { busy(false); await aviso('No se pudo guardar la foto', String(err.message || err)); return; }
+  finally { busy(false); }
+}
+window.CAMARA_APP = (etiqueta, cb) => { camHook = { cb }; return openCamera('__hook', etiqueta); };
+$('#gal').addEventListener('change', async (e) => { const file = e.target.files[0]; const slot = pendingSlot; pendingSlot = null; if (file && slot) await entregaFoto(slot, file, true); });
+$('#cam').addEventListener('change', async (e) => { const file = e.target.files[0]; const slot = pendingSlot; pendingSlot = null; if (file && slot) await entregaFoto(slot, file, false); });
 
-async function guardarOrden() {
+async function guardarOrden(t) {                       // t: 'ok' | 'obs' (solo Notificaciones); sin t = Cortes y Lecturas como antes
   clearTimeout(tObs); const { o, w } = cur; w.obs = $('#obs').value; const f = faltantes(o, w);
+  if (MOD === 'notif' && t) {
+    const nov = $('#nNov').value, obs = w.obs.trim(); w.novedad = nov;
+    if (t === 'obs' && !obs && !nov) f.unshift('Elige una novedad de la lista o escribe la observación antes de guardar');
+    if (t === 'ok' && nov) f.unshift('Elegiste una novedad: usa "Guardar con observación", o quita la novedad para marcar Conforme');
+  }
   if (f.length) {
     await saveWork(w);
     $('#faltan').hidden = false; $('#faltan').innerHTML = '<b>No se puede guardar. Falta:</b><ul>' + f.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>';
     $('#faltan').scrollIntoView({ behavior: 'smooth', block: 'center' }); return false;
   }
   w.estado = 'completa'; w.fecha = hoy(); w.completada = Date.now(); w.descargada = false;
+  if (MOD === 'notif' && t) { w.rev = t; if (t === 'ok') w.novedad = ''; }
   await saveWork(w); await dbDel('kv', 'activa'); closeOrder(); return true;
 }
 function closeOrder() {
   urlsVivas.forEach((u) => URL.revokeObjectURL(u)); urlsVivas = [];
   cur = null; stopGPS('orden'); $('#viewOrden').hidden = true; $('#viewHome').hidden = false; renderList(); renderReporte(); renderMapPts(); if (tabActual === 'mapa') mostrarMapa(); window.scrollTo(0, 0);
 }
-$('#btnSave').onclick = guardarOrden;
+$('#btnSave').onclick = () => guardarOrden();
+$('#btnOkN').onclick = () => guardarOrden('ok'); $('#btnObsN').onclick = () => guardarOrden('obs');
+$('#nNov').onchange = () => { if (!cur) return; cur.w.novedad = $('#nNov').value; saveWork(cur.w); };
 $('#btnDiscard').onclick = async () => {
   const r = await modal('¿Descartar esta orden?', 'Se borrarán las fotos y los datos de la orden ' + esc(cur.o.orden) + '. No se puede deshacer.', [['Cancelar', false], ['Sí, descartar', true, 'danger']]);
   if (!r) return;
@@ -558,24 +583,32 @@ async function buildXlsx(headers, widths, rows, sheetName) {
   z.file('xl/worksheets/sheet1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sd}</sheetData><autoFilter ref="A1:${last}"/></worksheet>`);
   return await z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }
-const XH = ['N°', 'Módulo', 'Fecha fiscalización', 'Hora', 'Orden', 'Medidor', 'Cuenta contrato', 'Cliente', 'Actividad', 'Ejecutado por (técnico)', 'Latitud orden', 'Longitud orden', 'Latitud fiscalización', 'Longitud fiscalización', 'Distancia al punto de la orden (m)', 'Fotos obligatorias', 'Detalle de fotos', 'Fotos sin GPS', 'Foto 1 del Grid confirmada', 'Foto 2 del Grid confirmada', 'Observación'];
-const XW = [5, 20, 12, 7, 12, 13, 15, 28, 18, 20, 11, 11, 12, 12, 13, 11, 34, 9, 12, 12, 36];
-function rowDe(n, w, o, ph) {
+const XH = ['N°', 'Módulo', 'Fecha fiscalización', 'Hora', 'Orden', 'Medidor', 'Cuenta contrato', 'Cliente', 'Actividad', 'Ejecutado por (técnico)', 'Latitud orden', 'Longitud orden', 'Latitud fiscalización', 'Longitud fiscalización', 'Distancia al punto de la orden (m)', 'Fotos obligatorias', 'Detalle de fotos', 'Fotos sin GPS', 'Foto 1 del Grid confirmada', 'Foto 2 del Grid confirmada', 'Revisión', 'Novedad del fiscalizador', 'Fotos del Grid en el reporte', 'Fotos de SIS en el reporte', 'Observación'];
+const XW = [5, 20, 12, 7, 12, 13, 15, 28, 18, 20, 11, 11, 12, 12, 13, 11, 34, 9, 12, 12, 14, 40, 12, 12, 36];
+function rowDe(n, w, o, ph, ex) {
   const sl = MODS[o.mod].slots; const c1 = ph.find((p) => p.slot === 'antes' && p.ok) || ph.find((p) => p.ok);
   const req = sl.filter((s) => s.req); const okReq = req.filter((s) => ph.find((p) => p.slot === s.id)).length;
   const det = sl.map((s) => s.label + (ph.find((p) => p.slot === s.id) ? ' ✓' : ' —')).join(', ');
   const d = c1 && o.lat != null ? Math.round(distM(c1.lat, c1.lon, o.lat, o.lon)) : '';
   const cf = (i) => (nGrid(o) > i ? (w.conf?.[i] ? 'SÍ' : 'NO') : 'N/A');
-  return [n, MODS[o.mod].name, w.fecha ? w.fecha.split('-').reverse().join('/') : '', w.completada ? hora(w.completada) : '', o.orden, o.medidor, o.cuenta, o.cliente, o.actividades, o.tecnico || w.ejecutor, o.lat ?? '', o.lon ?? '', c1 ? +c1.lat.toFixed(6) : '', c1 ? +c1.lon.toFixed(6) : '', d, `${okReq}/${req.length}`, det, ph.filter((p) => !p.ok).length, cf(0), cf(1), w.obs || ''];
+  return [n, MODS[o.mod].name, w.fecha ? w.fecha.split('-').reverse().join('/') : '', w.completada ? hora(w.completada) : '', o.orden, o.medidor, o.cuenta, o.cliente, o.actividades, o.tecnico || w.ejecutor, o.lat ?? '', o.lon ?? '', c1 ? +c1.lat.toFixed(6) : '', c1 ? +c1.lon.toFixed(6) : '', d, `${okReq}/${req.length}`, det, ph.filter((p) => !p.ok).length, cf(0), cf(1), w.rev === 'ok' ? 'Conforme' : w.rev === 'obs' ? 'Con observación' : '', w.novedad || '', ex ? ex.grid.length : '', ex ? ex.sis.length : '', w.obs || ''];
 }
 const safe = (s) => String(s || 'SIN_MEDIDOR').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'SIN_MEDIDOR';
 // Reparte los trabajos en paquetes de ~90 MB para que el teléfono no se quede sin memoria.
+// Fotos que se suman al reporte además de las que toma el fiscalizador: las del Grid guardadas en el teléfono y las de SIS Ecuador (+ las que tomaste en Fiscalizar SIS).
+async function extrasDe(o) {
+  const grid = [], sis = [];
+  for (let i = 0; i < o.fotos.length; i++) { const nm = nombreFoto(o.fotos[i]); const s = await dbGet('samples', o.orden + '|' + nm); if (s) grid.push({ n: nm, blob: s.blob }); }
+  try { if (window.FISC_FOTOS) (await window.FISC_FOTOS(o)).forEach((f) => sis.push(f)); } catch (_) { /* sin datos de SIS */ }
+  return { grid, sis };
+}
 async function paquetes(items) {
   const parts = []; let cur = [], sz = 0;
   for (const it of items) {
-    const ph = await dbPhotosOf(it.o.k); const s = ph.reduce((a, p) => a + p.blob.size, 0);
+    const ph = await dbPhotosOf(it.o.k); const ex = await extrasDe(it.o);
+    const s = ph.reduce((a, p) => a + p.blob.size, 0) + ex.grid.reduce((a, p) => a + p.blob.size, 0) + ex.sis.reduce((a, p) => a + p.blob.size, 0);
     if (cur.length && sz + s > ZIP_MAX) { parts.push(cur); cur = []; sz = 0; }
-    cur.push({ ...it, ph }); sz += s;
+    cur.push({ ...it, ph, ex }); sz += s;
   }
   if (cur.length) parts.push(cur); return parts;
 }
@@ -616,9 +649,10 @@ async function buildDocx(part, titulo) {
     if (ALERTA_WORD && dT != null && dT > UMBRAL) hrows.push(row([cell(10545, `⚠ ALERTA DE DISTANCIA: el técnico registró la ejecución a ${Math.round(dT)} m del punto de la orden (límite ${UMBRAL} m).`, { fill: RED, b: true, sz: 17, span: 4 })], 380));
     if (dist != null) hrows.push(row([cell(2041, 'DISTANCIA FISCALIZACIÓN ↔ ORDEN', { fill: HDR, b: true, sz: 14 }), cell(8503, dist + ' m', { sz: 16, span: 3 })], 380));
     children.push(table([2041, 3231, 2041, 3231], hrows)); children.push(spacer());
-    children.push(table([10545], [row([cell(10545, 'OBSERVACIONES', { fill: HDR, b: true, sz: 16 })], 312), row([cell(10545, w.obs || '', { sz: 18 })], 900)])); children.push(spacer());
+    children.push(table([10545], [row([cell(10545, 'OBSERVACIONES', { fill: HDR, b: true, sz: 16 })], 312), row([cell(10545, (w.novedad ? 'NOVEDAD: ' + w.novedad + (w.obs ? ' — ' : '') : '') + (w.obs || ''), { sz: 18 })], 900)])); children.push(spacer());
     const fl = [];
     for (let i = 0; i < o.fotos.length; i++) { const nm = nombreFoto(o.fotos[i]); const sm = await dbGet('samples', o.orden + '|' + nm); fl.push({ blob: sm ? sm.blob : null, t: 'GRID ' + (i + 1) + ': ' + nm + (w.conf?.[i] ? ' (revisada)' : '') }); }
+    (it.ex?.sis || []).forEach((f) => fl.push({ blob: f.blob, t: f.t }));
     sl.forEach((s, i) => { if (pm[s.id]) fl.push({ blob: pm[s.id].blob, t: (i + 1) + '. ' + s.label + ' (fiscalización)' }); else if (s.req) fl.push({ blob: null, t: (i + 1) + '. ' + s.label }); });
     children.push(table([5272, 5272], await fotoRows(fl)));
   }
@@ -638,7 +672,7 @@ async function generar(mods, modo, fecha) {
       const parts = await paquetes(items); let pi = 0;
       for (const part of parts) { pi++; busy(true, `Armando Word ${pi} de ${parts.length}…`); download(await buildDocx(part, nom + ' ' + tag), `Informe_${nom}_${tag}${parts.length > 1 ? '_p' + pi + 'de' + parts.length : ''}.docx`); await new Promise((r) => setTimeout(r, 1200)); }
     } else if (modo === 'xls') {
-      const rows = []; let n = 0; for (const it of items) rows.push(rowDe(++n, it.w, it.o, await dbPhotosOf(it.o.k)));
+      const rows = []; let n = 0; for (const it of items) rows.push(rowDe(++n, it.w, it.o, await dbPhotosOf(it.o.k), await extrasDe(it.o)));
       download(new Blob([await buildXlsx(XH, XW, rows, 'Fiscalización')], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Reporte_${nom}_${tag}.xlsx`);
     } else {
       const parts = await paquetes(items); let pi = 0;
@@ -646,10 +680,12 @@ async function generar(mods, modo, fecha) {
         pi++; busy(true, `Armando paquete ${pi} de ${parts.length}…`);
         const zip = new JSZip(); const rows = []; let n = 0;
         for (const it of part) {
-          const { w, o, ph } = it; rows.push(rowDe(++n, w, o, ph));
+          const { w, o, ph, ex } = it; rows.push(rowDe(++n, w, o, ph, ex));
           const dir = zip.folder((multi ? MODS[o.mod].name + '/' : '') + safe(o.medidor || o.orden));
           const sl = MODS[o.mod].slots;
           for (const p of ph) { const i = sl.findIndex((s) => s.id === p.slot); if (i >= 0) dir.file(`${String(i + 1).padStart(2, '0')}_${sl[i].label.replace(/ /g, '_').replace('Ó', 'O').replace('É', 'E')}_orden${o.orden}.jpg`, p.blob); }
+          (ex?.grid || []).forEach((g, i) => dir.file(`GRID_${i + 1}_${safe(g.n)}.jpg`, g.blob));
+          (ex?.sis || []).forEach((s) => dir.file(s.name, s.blob));
         }
         if (modo === 'zip') { busy(true, `Armando Word del paquete ${pi}…`); zip.file(`Informe_${nom}_${tag}${parts.length > 1 ? '_p' + pi : ''}.docx`, await buildDocx(part, nom + ' ' + tag)); }
         zip.file(`Reporte_${nom}_${tag}${parts.length > 1 ? '_p' + pi : ''}.xlsx`, await buildXlsx(XH, XW, rows, 'Fiscalización'));
