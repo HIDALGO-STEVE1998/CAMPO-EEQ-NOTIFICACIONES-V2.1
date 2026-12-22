@@ -48,6 +48,7 @@
       <div id="csvBox" class="card"></div>
       <div id="listBox" hidden>
         <input id="q" type="search" placeholder="Buscar orden, medidor o cuenta" autocomplete="off">
+        <div class="fSel" hidden><label class="small">Ejecutor<select class="selEj"></select></label><label class="small">Revisión<select class="selRev"></select></label></div>
         <div class="filters">
           <button data-f="todas" class="on">Todas</button>
           <button data-f="pend">Pendientes</button>
@@ -59,6 +60,7 @@
     </div>
 
     <div id="tabMapa" hidden>
+      <div class="fSel" hidden><label class="small">Ejecutor<select class="selEj"></select></label><label class="small">Revisión<select class="selRev"></select></label></div>
       <div class="mapBar">
         <span id="mapInfo" class="muted small"></span>
         <label class="small"><input type="checkbox" id="mapAtend"> Ver atendidas</label>

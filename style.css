@@ -99,3 +99,5 @@ select.mat{padding:9px;border:1px solid #b8c4cf;border-radius:10px;font:16px sys
 .fItem.fNv{background:#f1ecff;border-left-color:#7048e8}
 
 a.btn{text-align:center;text-decoration:none}
+
+.fSel{display:flex;gap:8px;margin:8px 0}.fSel label{flex:1;display:flex;flex-direction:column;gap:2px}.fSel select{width:100%;padding:9px 6px;border-radius:10px;border:1px solid #c5d0db;background:#fff;font-size:14px}.fSel[hidden]{display:none}

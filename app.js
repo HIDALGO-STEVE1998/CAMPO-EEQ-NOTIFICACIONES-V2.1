@@ -258,6 +258,30 @@ async function stampPhoto(file, rotulo, o, fix) {
 /* ===== Estado ===== */
 const DATA = { lect: { orders: [], works: {} }, notif: { orders: [], works: {} }, corte: { orders: [], works: {} } };
 let filtro = 'todas', cur = null; // cur = {o, w}
+/* Filtros de Notificaciones: ejecutor y revisión (con novedad / sin novedad). Valen para Órdenes y Mapa. */
+let fEj = '', fRev = '';
+const esNotif = () => MOD === 'notif';
+const novDe = (o) => { if (estOf(o) !== 'ok') return ''; const w = WKS()[o.orden] || {}; return (w.rev === 'obs' || w.novedad) ? 'con' : 'sin'; };
+const pasaF = (o) => { if (!esNotif()) return true; if (fEj && (o.tecnico || '(sin ejecutor)') !== fEj) return false; if (fRev && novDe(o) !== fRev) return false; return true; };
+function fillSel() {
+  const on = esNotif();
+  document.querySelectorAll('.fSel').forEach((b) => { b.hidden = !on; });
+  if (!on) return;
+  const all = ORD(), nom = (o) => o.tecnico || '(sin ejecutor)';
+  const ejs = [...new Set(all.map(nom))].sort();
+  if (fEj && !ejs.includes(fEj)) fEj = '';
+  const base = all.filter((o) => !fEj || nom(o) === fEj);
+  const nc = base.filter((o) => novDe(o) === 'con').length, ns = base.filter((o) => novDe(o) === 'sin').length;
+  const hEj = `<option value="">Todos los ejecutores (${all.length})</option>` + ejs.map((n) => `<option value="${esc(n)}"${n === fEj ? ' selected' : ''}>${esc(n)} (${all.filter((o) => nom(o) === n).length})</option>`).join('');
+  const hRv = `<option value="">Todas</option><option value="con"${fRev === 'con' ? ' selected' : ''}>Con novedad (${nc})</option><option value="sin"${fRev === 'sin' ? ' selected' : ''}>Sin novedad (${ns})</option>`;
+  document.querySelectorAll('.selEj').forEach((x) => { x.innerHTML = hEj; });
+  document.querySelectorAll('.selRev').forEach((x) => { x.innerHTML = hRv; });
+}
+document.addEventListener('change', (e) => {
+  const t = e.target; if (!t.matches || !(t.matches('.selEj') || t.matches('.selRev'))) return;
+  if (t.matches('.selEj')) fEj = t.value; else fRev = t.value;
+  renderList(); if (MAP) { renderMapPts(); if (tabActual === 'mapa') ajustarATodas(); }
+});
 const ORD = () => DATA[MOD].orders, WKS = () => DATA[MOD].works;
 const orderMap = () => Object.fromEntries(ORD().map((o) => [o.orden, o]));
 async function loadAll() {
@@ -325,7 +349,7 @@ function showMenu() {
   renderMenu(); window.scrollTo(0, 0);
 }
 function enterMod(m, push = true) {
-  MOD = m; filtro = 'todas'; mapaCentrado = false; tabActual = 'ordenes';
+  MOD = m; filtro = 'todas'; fEj = ''; fRev = ''; mapaCentrado = false; tabActual = 'ordenes';
   $('#viewMenu').hidden = true; $('#viewHome').hidden = false; $('#viewOrden').hidden = true;
   $('#modName').textContent = MODS[m].name; $('#brandSub').textContent = MODS[m].name;
   document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x.dataset.tab === 'ordenes'));
@@ -358,14 +382,17 @@ function renderChips() {
 }
 function renderList() {
   if (!MOD) return;
-  const q = $('#q').value.trim().toLowerCase(); renderChips(); renderCsvBox();
+  const q = $('#q').value.trim().toLowerCase(); renderChips(); renderCsvBox(); fillSel();
   const items = ORD().filter((o) => {
     const e = estOf(o);
+    if (!pasaF(o)) return false;
+    if (fRev) return true;
     if (q) return (o.orden + ' ' + o.medidor + ' ' + o.cuenta).toLowerCase().includes(q);
     return filtro === 'todas' ? e !== 'ok' : e === filtro;
   });
   const lbl = { ok: 'Atendida', curso: 'En curso', pend: 'Pendiente' };
-  $('#list').innerHTML = (q ? '<p class="muted small">Resultado de buscar en todas las órdenes (incluye atendidas).</p>' : '') + items.slice(0, 150).map((o) => {
+  if (fRev) { const qq = q; items.splice(0, items.length, ...items.filter((o) => !qq || (o.orden + ' ' + o.medidor + ' ' + o.cuenta).toLowerCase().includes(qq))); }
+  $('#list').innerHTML = (esNotif() && (fEj || fRev) ? `<p class="muted small">Filtro: ${fEj ? esc(fEj) : 'todos los ejecutores'}${fRev ? ' · ' + (fRev === 'con' ? 'con novedad' : 'sin novedad') : ''} → <b>${items.length}</b> orden(es).</p>` : '') + (q ? '<p class="muted small">Resultado de buscar en todas las órdenes (incluye atendidas).</p>' : '') + items.slice(0, 150).map((o) => {
     const e = estOf(o); const w = WKS()[o.orden]; const al = e !== 'ok' && enAlerta(o);
     const extra = e === 'ok' && w?.fecha ? ' · ' + w.fecha.split('-').reverse().join('/') : '';
     return `<div class="item ${e === 'ok' ? 'atend' : ''} ${al ? 'alerta' : ''}" data-o="${esc(o.orden)}"><div><b><span class="dotEj" style="background:${colorEj(o.tecnico)}"></span>Orden ${esc(o.orden)}</b><div class="muted">Medidor ${esc(o.medidor)}${extra}</div>${al ? `<div class="alTxt">⚠ El técnico registró a ${Math.round(distTec(o))} m del punto de la orden</div>` : ''}</div><span class="badge ${e}">${lbl[e]}</span></div>`;
@@ -812,22 +839,22 @@ function initMap() {
 }
 function renderMapPts() {
   if (!MAP || !MOD) return; ptLayer.clearLayers();
-  const verOk = $('#mapAtend').checked; let sinCoord = 0, np = 0, nc = 0, nal = 0; const cnt = {};
+  const verOk = $('#mapAtend').checked || !!fRev; let sinCoord = 0, np = 0, nc = 0, nal = 0; const cnt = {};
   ORD().forEach((o) => {
-    const e = estOf(o); if (e === 'ok' && !verOk) return;
+    const e = estOf(o); if (e === 'ok' && !verOk) return; if (!pasaF(o)) return;
     if (o.lat == null || o.lon == null) { if (e !== 'ok') sinCoord++; return; }
-    if (e === 'pend') np++; if (e === 'curso') nc++; if (e !== 'ok') { const n = o.tecnico || '(sin ejecutor)'; cnt[n] = (cnt[n] || 0) + 1; }
+    if (e === 'pend') np++; if (e === 'curso') nc++; if (e !== 'ok' || fRev) { const n = o.tecnico || '(sin ejecutor)'; cnt[n] = (cnt[n] || 0) + 1; }
     if (e !== 'ok' && enAlerta(o)) nal++;
     if (e !== 'ok' && enAlerta(o)) ptLayer.addLayer(L.circleMarker([o.lat, o.lon], { radius: 15, color: '#f1c40f', weight: 5, fill: false, interactive: false }));
-    const m = L.circleMarker([o.lat, o.lon], { radius: 9, color: e === 'curso' ? '#000' : '#fff', weight: e === 'curso' ? 3 : 2, fillColor: e === 'ok' ? '#9aa5b1' : colorEj(o.tecnico), fillOpacity: 0.95 });
-    m.bindPopup(`<div class="popT"><b>Orden ${esc(o.orden)}</b><br>Medidor ${esc(o.medidor)}${o.cuenta ? '<br>Cuenta ' + esc(o.cuenta) : ''}${o.tecnico ? '<br>Ejecutor: ' + esc(o.tecnico) : ''}<br><small>${o.lat.toFixed(6)}, ${o.lon.toFixed(6)}</small>${e === 'ok' ? '<br><i>Ya atendida</i>' : ''}<button class="popBtn" data-o="${esc(o.orden)}">Abrir orden</button></div>`, { closeButton: false, maxWidth: 240, autoPanPadding: [30, 30] });
+    const m = L.circleMarker([o.lat, o.lon], { radius: 9, color: e === 'curso' ? '#000' : '#fff', weight: e === 'curso' ? 3 : 2, fillColor: e === 'ok' ? (esNotif() ? (novDe(o) === 'con' ? '#e67e22' : '#2e9e5b') : '#9aa5b1') : colorEj(o.tecnico), fillOpacity: 0.95 });
+    m.bindPopup(`<div class="popT"><b>Orden ${esc(o.orden)}</b><br>Medidor ${esc(o.medidor)}${o.cuenta ? '<br>Cuenta ' + esc(o.cuenta) : ''}${o.tecnico ? '<br>Ejecutor: ' + esc(o.tecnico) : ''}<br><small>${o.lat.toFixed(6)}, ${o.lon.toFixed(6)}</small>${e === 'ok' ? '<br><i>Ya atendida' + (esNotif() ? (novDe(o) === 'con' ? ' · con novedad' : ' · sin novedad') : '') + '</i>' : ''}<button class="popBtn" data-o="${esc(o.orden)}">Abrir orden</button></div>`, { closeButton: false, maxWidth: 240, autoPanPadding: [30, 30] });
     ptLayer.addLayer(m);
   });
-  $('#mapInfo').innerHTML = Object.keys(cnt).sort().map((n) => `<span class="lgd"><span style="color:${colorEj(n)}">●</span> ${esc(n)} (${cnt[n]})</span>`).join(' ') + `<br><span class="lgd"><span style="color:#f1c40f">◯</span> Alerta de distancia (${nal})</span> <span class="lgd">Borde negro = en curso</span>` + (verOk ? ' <span class="lgd"><span style="color:#9aa5b1">●</span> Atendidas</span>' : '');
+  $('#mapInfo').innerHTML = Object.keys(cnt).sort().map((n) => `<span class="lgd"><span style="color:${colorEj(n)}">●</span> ${esc(n)} (${cnt[n]})</span>`).join(' ') + `<br><span class="lgd"><span style="color:#f1c40f">◯</span> Alerta de distancia (${nal})</span> <span class="lgd">Borde negro = en curso</span>` + (verOk ? (esNotif() ? ' <span class="lgd"><span style="color:#e67e22">●</span> Atendida con novedad</span> <span class="lgd"><span style="color:#2e9e5b">●</span> Atendida sin novedad</span>' : ' <span class="lgd"><span style="color:#9aa5b1">●</span> Atendidas</span>') : '');
   $('#mapNota').textContent = [roadsInfo, sinCoord ? sinCoord + ' orden(es) sin coordenadas en el CSV no se pueden dibujar.' : ''].filter(Boolean).join(' ');
 }
 function ajustarATodas() {
-  if (!MAP) return; const pts = ORD().filter((o) => estOf(o) !== 'ok' && o.lat != null).map((o) => [o.lat, o.lon]);
+  if (!MAP) return; const pts = ORD().filter((o) => (estOf(o) !== 'ok' || fRev) && pasaF(o) && o.lat != null).map((o) => [o.lat, o.lon]);
   if (pts.length) MAP.fitBounds(pts, { padding: [24, 24], maxZoom: 16 }); else MAP.setView([-0.15, -78.49], 12);
 }
 function mostrarMapa() {
